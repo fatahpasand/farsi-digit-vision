@@ -1,20 +1,10 @@
 package ir.cvh.persiandigit
 
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,10 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -105,7 +91,6 @@ private fun PersianDigitApp() {
 
     var strokes by remember { mutableStateOf<List<StrokeData>>(emptyList()) }
     var canvasSize by remember { mutableStateOf(IntSize(600, 240)) }
-    var galleryBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var analysis by remember { mutableStateOf<PipelineAnalysis?>(null) }
@@ -142,38 +127,9 @@ private fun PersianDigitApp() {
 
             isProcessing = false
             if (result == null) {
-                errorMessage = "هیچ رقمی در تصویر شناسایی نشد. لطفاً واضح‌تر بکشید یا تصویر دیگری انتخاب کنید."
+                errorMessage = "هیچ رقمی روی بوم شناسایی نشد. لطفاً واضح‌تر بکشید."
             } else {
                 analysis = result
-            }
-        }
-    }
-
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    @Suppress("DEPRECATION")
-                    val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        val src = ImageDecoder.createSource(context.contentResolver, uri)
-                        ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
-                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                        }
-                    } else {
-                        MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-                    }
-                    bmp.copy(Bitmap.Config.ARGB_8888, false)
-                }.getOrNull()
-            }
-            if (loaded != null) {
-                galleryBitmap = loaded
-                strokes = emptyList()
-                runRecognition(loaded)
-            } else {
-                errorMessage = "خطا در خواندن تصویر از گالری."
             }
         }
     }
@@ -223,88 +179,51 @@ private fun PersianDigitApp() {
                 }
             }
 
-            // Drawing Canvas or Selected Gallery Image Preview
-            if (galleryBitmap != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black)
-                        .border(1.5.dp, AiLabColors.Violet, RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        bitmap = galleryBitmap!!.asImageBitmap(),
-                        contentDescription = "تصویر انتخاب‌شده",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            } else {
-                DrawingCanvas(
-                    strokes = strokes,
-                    onAddStroke = { newStroke ->
-                        strokes = strokes + newStroke
-                        errorMessage = null
-                    },
-                    onCanvasMeasured = { size ->
-                        if (size.width > 0 && size.height > 0) {
-                            canvasSize = size
-                        }
+            // Drawing Canvas
+            DrawingCanvas(
+                strokes = strokes,
+                onAddStroke = { newStroke ->
+                    strokes = strokes + newStroke
+                    errorMessage = null
+                },
+                onCanvasMeasured = { size ->
+                    if (size.width > 0 && size.height > 0) {
+                        canvasSize = size
                     }
-                )
-            }
+                }
+            )
 
             // Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = {
-                        val bmp = galleryBitmap ?: run {
-                            if (strokes.isEmpty()) {
-                                errorMessage = "لطفاً ابتدا یک عدد سه‌رقمی بکشید یا تصویری انتخاب کنید"
-                                return@Button
-                            }
-                            renderStrokesToBitmap(strokes, canvasSize)
-                        }
-                        runRecognition(bmp)
-                    },
-                    enabled = !isProcessing,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AiLabColors.Cyan,
-                        contentColor = Color(0xFF071324)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .height(48.dp)
-                ) {
-                    if (isProcessing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = Color(0xFF071324)
-                        )
-                    } else {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Button(
+                onClick = {
+                    if (strokes.isEmpty()) {
+                        errorMessage = "لطفاً ابتدا یک عدد سه‌رقمی روی بوم بکشید"
+                        return@Button
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text("تشخیص و نمایش مراحل", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    val bmp = renderStrokesToBitmap(strokes, canvasSize)
+                    runRecognition(bmp)
+                },
+                enabled = !isProcessing,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AiLabColors.Cyan,
+                    contentColor = Color(0xFF071324)
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                if (isProcessing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFF071324)
+                    )
+                } else {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
-
-                OutlinedButton(
-                    onClick = { imagePicker.launch("image/*") },
-                    enabled = !isProcessing,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = "گالری", modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("تصویر", fontSize = 12.5.sp)
-                }
+                Spacer(Modifier.width(6.dp))
+                Text("تشخیص و نمایش مراحل", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
             }
 
             Row(
@@ -317,7 +236,7 @@ private fun PersianDigitApp() {
                             strokes = strokes.dropLast(1)
                         }
                     },
-                    enabled = strokes.isNotEmpty() && galleryBitmap == null,
+                    enabled = strokes.isNotEmpty(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -329,7 +248,6 @@ private fun PersianDigitApp() {
                 OutlinedButton(
                     onClick = {
                         strokes = emptyList()
-                        galleryBitmap = null
                         analysis = null
                         errorMessage = null
                     },
